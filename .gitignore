@@ -14,6 +14,9 @@ __pycache__/
 # Uploaded documents
 documents/
 
+# Qdrant local vector database
+qdrant_storage/
+
 # IDE settings
 .idea/
 .vscode/

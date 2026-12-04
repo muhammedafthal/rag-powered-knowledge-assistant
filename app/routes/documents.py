@@ -4,6 +4,11 @@ from pathlib import Path
 import shutil
 import pymupdf
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from qdrant_client.models import PointStruct
+
+from app.services.embedding import generate_embedding
+from app.services.vector_store import store_points
+
 
 router = APIRouter()
 
@@ -38,6 +43,7 @@ def read_file(file: UploadFile = File()):
 
         chunks = []
         chunk_index = 0
+        chunk_embeddings = []
         for et in extracted_text:
             page_number = et["page_number"]
             text = et["text"]
@@ -51,8 +57,18 @@ def read_file(file: UploadFile = File()):
                     "text": pc
                 })
                 chunk_index += 1
+                generated_embedding = generate_embedding(pc)
+                chunk_embeddings.append(generated_embedding.tolist())
+        points = []
+        for chunk, embedding in zip(chunks, chunk_embeddings):
 
-
+            point = PointStruct(
+                id=uuid.uuid4(),
+                vector=embedding,
+                payload=chunk
+            )
+            points.append(point)
+        store_points(points)
 
         return {
             "file_name": file.filename,

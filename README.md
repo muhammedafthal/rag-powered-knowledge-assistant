@@ -4,7 +4,9 @@ An AI-powered document question-answering application built with Retrieval-Augme
 
 ## Project Overview
 
-This project is being developed as a backend application using FastAPI. It processes PDF documents, extracts their text, divides the content into smaller chunks, and prepares the data for future semantic search and AI-powered question answering.
+This project is being developed as a backend application using FastAPI. It processes PDF documents, extracts their text, divides the content into smaller chunks, generates vector embeddings, and stores them in a local Qdrant vector database.
+
+These stored embeddings will later enable semantic search and AI-powered question answering.
 
 ## Current Features
 
@@ -16,6 +18,11 @@ This project is being developed as a backend application using FastAPI. It proce
 - Page-level text extraction.
 - Recursive text chunking.
 - Chunk metadata, including document ID, filename, page number, and chunk index.
+- Embedding generation using Sentence Transformers.
+- 384-dimensional vector embeddings using `all-MiniLM-L6-v2`.
+- Local vector storage using Qdrant.
+- Metadata storage alongside document embeddings.
+- Persistent vector storage.
 
 ## Technology Stack
 
@@ -23,6 +30,8 @@ This project is being developed as a backend application using FastAPI. It proce
 - **Backend:** FastAPI
 - **PDF Processing:** PyMuPDF
 - **Text Splitting:** LangChain Text Splitters
+- **Embedding Model:** Sentence Transformers (`all-MiniLM-L6-v2`)
+- **Vector Database:** Qdrant
 - **API Documentation:** Swagger UI
 - **Version Control:** Git and GitHub
 
@@ -33,10 +42,14 @@ rag-powered-knowledge-assistant/
 │
 ├── app/
 │   ├── main.py
-│   └── routes/
-│       └── documents.py
+│   ├── routes/
+│   │   └── documents.py
+│   └── services/
+│       ├── embedding.py
+│       └── vector_store.py
 │
 ├── documents/          # Uploaded PDFs (not tracked by Git)
+├── qdrant_storage/     # Local vector database (not tracked by Git)
 ├── tests/
 ├── .env
 ├── .gitignore
@@ -91,14 +104,14 @@ http://127.0.0.1:8000/docs
 | GET | `/` | Check application status |
 | POST | `/documents/upload` | Upload and process a PDF document |
 
-The upload endpoint returns document information, extracted page content, and generated text chunks.
+The upload endpoint extracts document content, generates text chunks and embeddings, and stores the vectors with their metadata in Qdrant.
 
 ## RAG Pipeline — Development Roadmap
 
-The following features are planned:
-
-- [ ] Generate embeddings from document chunks.
-- [ ] Store embeddings and metadata in Qdrant.
+- [x] PDF document upload and validation.
+- [x] Text extraction and chunking.
+- [x] Generate embeddings from document chunks.
+- [x] Store embeddings and metadata in Qdrant.
 - [ ] Implement semantic similarity search.
 - [ ] Retrieve relevant document chunks.
 - [ ] Integrate Gemini for AI-powered answers.
@@ -110,7 +123,7 @@ The following features are planned:
 
 **In Progress**
 
-The PDF ingestion stage is implemented. Embedding generation, vector storage, retrieval, and AI-powered question answering are the next development milestones.
+The document ingestion, embedding generation, and vector storage stages are implemented. Semantic retrieval and AI-powered question answering are the next development milestones.
 
 ---
 
