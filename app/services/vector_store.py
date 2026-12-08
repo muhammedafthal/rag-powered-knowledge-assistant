@@ -19,7 +19,8 @@ def search_points(query_vector):
         collection_name="documents",
         query=query_vector,
         limit=3,
-        with_payload=True
+        with_payload=True,
+        score_threshold=0.25
     )
 
     return points.points
@@ -50,3 +51,26 @@ def delete_document_points(document_id):
             )
         ]))
     )
+
+
+def get_all_documents():
+    all_stored_points = vector_database.scroll(
+        collection_name="documents",
+        with_payload=True
+    )
+
+    stored_points = all_stored_points[0]
+    documents = {}
+
+    for points in stored_points:
+        point = points.payload
+        document_id = point["document_id"]
+
+        if document_id not in documents:
+            documents[document_id] = {
+                "document_id": document_id,
+                "file_name": point["file_name"]
+            }
+    return list(documents.values())
+
+

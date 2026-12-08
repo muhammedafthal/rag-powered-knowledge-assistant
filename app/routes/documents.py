@@ -9,7 +9,7 @@ from qdrant_client.models import PointStruct
 import hashlib
 
 from app.services.embedding import generate_embedding
-from app.services.vector_store import store_points, search_points, document_exists, delete_document_points
+from app.services.vector_store import store_points, search_points, document_exists, delete_document_points, get_all_documents
 from app.services.generation import generate_answer
 
 
@@ -135,6 +135,12 @@ def ask_documents(request: SearchRequest):
     generated_embedding = generate_embedding(request.question)
     query_vector = generated_embedding.tolist()
     results = search_points(query_vector)
+    if not results:
+        return {
+            "requested_question": request.question,
+            "generated_answer": "I couldn't find relevant information in the uploaded documents to answer your question.",
+            "sources": []
+        }
     context = "\n".join(
         result.payload["text"] for result in results
     )
@@ -150,7 +156,32 @@ def ask_documents(request: SearchRequest):
 
     return {
         "requested_question": request.question,
-        "generated_answer": answer,
+        "generated_answer": answer["generated_text"],
         "sources": sources
     }
 
+
+@router.get("/", status_code=200)
+def list_documents():
+    documents = get_all_documents()
+    return documents
+
+
+@router.delete("/{document_id}", status_code=200)
+def delete_document(document_id):
+    document = get_all_documents()
+    if not any(page["document_id"] == document_id for page in document):
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found"
+        )
+
+    file_path = documents_dir.joinpath(document_id + ".pdf")
+    delete_document_points(document_id)
+    if file_path.exists():
+        file_path.unlink()
+
+    return {
+        "message": "Document deleted successfully",
+        "document_id": document_id
+    }
