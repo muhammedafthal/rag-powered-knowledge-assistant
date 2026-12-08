@@ -1,13 +1,16 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
+from pydantic import BaseModel
 import uuid
 from pathlib import Path
 import shutil
 import pymupdf
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from qdrant_client.models import PointStruct
+import hashlib
 
 from app.services.embedding import generate_embedding
-from app.services.vector_store import store_points
+from app.services.vector_store import store_points, search_points, document_exists, delete_document_points
+from app.services.generation import generate_answer
 
 
 router = APIRouter()
@@ -21,9 +24,20 @@ project_root = Path(__file__).parent.parent.parent
 documents_dir = project_root.joinpath("documents")
 documents_dir.mkdir(exist_ok=True, parents=True)
 
+class SearchRequest(BaseModel):
+    question: str
+
 @router.post("/upload", status_code=201)
 def read_file(file: UploadFile = File()):
     if file.filename.lower().endswith(".pdf"):
+        read_file_byte = file.file.read()
+        file_hash = hashlib.sha256(read_file_byte).hexdigest()
+        file.file.seek(0)
+        if document_exists(file_hash):
+            raise HTTPException(
+                status_code=409,
+                detail= "This document has already been uploaded."
+            )
         new_id = uuid.uuid4()
         str_id = str(new_id)
         new_file = str_id + ".pdf"
@@ -31,54 +45,112 @@ def read_file(file: UploadFile = File()):
         with file_path.open("wb") as opened_file:
             shutil.copyfileobj(file.file, opened_file)
 
-        doc = pymupdf.open(file_path)
-        extracted_text = []
-        for index, page  in enumerate(doc):
-            page_number = index + 1
-            text = page.get_text()
-            extracted_text.append({"page_number": page_number, "text": text})
+        try:
+            doc = pymupdf.open(file_path)
+            extracted_text = []
+            for index, page in enumerate(doc):
+                page_number = index + 1
+                text = page.get_text()
+                extracted_text.append({"page_number": page_number, "text": text})
 
-        counts = doc.page_count
-        doc.close()
-
-        chunks = []
-        chunk_index = 0
-        chunk_embeddings = []
-        for et in extracted_text:
-            page_number = et["page_number"]
-            text = et["text"]
-            page_chunks = text_splitter.split_text(text)
-            for pc in page_chunks:
-                chunks.append({
-                    "document_id": str_id,
-                    "file_name": file.filename,
-                    "page_number": page_number,
-                    "chunk_index": chunk_index,
-                    "text": pc
-                })
-                chunk_index += 1
-                generated_embedding = generate_embedding(pc)
-                chunk_embeddings.append(generated_embedding.tolist())
-        points = []
-        for chunk, embedding in zip(chunks, chunk_embeddings):
-
-            point = PointStruct(
-                id=uuid.uuid4(),
-                vector=embedding,
-                payload=chunk
-            )
-            points.append(point)
-        store_points(points)
+            counts = doc.page_count
+            doc.close()
+            if not any(page["text"].strip() for page in extracted_text):
+                file_path.unlink()
+                raise HTTPException(
+                    status_code=400,
+                    detail="No extractable text found in the PDF."
+                )
+            chunks = []
+            chunk_index = 0
+            chunk_embeddings = []
+            for et in extracted_text:
+                page_number = et["page_number"]
+                text = et["text"]
+                page_chunks = text_splitter.split_text(text)
+                for pc in page_chunks:
+                    chunks.append({
+                        "document_id": str_id,
+                        "file_hash": file_hash,
+                        "file_name": file.filename,
+                        "page_number": page_number,
+                        "chunk_index": chunk_index,
+                        "text": pc
+                    })
+                    chunk_index += 1
+                    generated_embedding = generate_embedding(pc)
+                    chunk_embeddings.append(generated_embedding.tolist())
+            points = []
+            for chunk, embedding in zip(chunks, chunk_embeddings):
+                point = PointStruct(
+                    id=uuid.uuid4(),
+                    vector=embedding,
+                    payload=chunk
+                )
+                points.append(point)
+            store_points(points)
+        except Exception:
+            delete_document_points(str_id)
+            if file_path.exists():
+                file_path.unlink()
+            raise
 
         return {
-            "file_name": file.filename,
-            "unique_id": str_id,
-            "page_count": counts,
-            "extracted_text": extracted_text,
-            "chunks": chunks
-        }
+                "file_name": file.filename,
+                "unique_id": str_id,
+                "page_count": counts,
+                "extracted_text": extracted_text,
+                "chunks": chunks
+            }
     else:
         raise HTTPException(
             status_code=400,
             detail="Unsupported file!"
         )
+
+
+@router.post("/search", status_code=200)
+def search_documents(request: SearchRequest):
+    generated_embedding = generate_embedding(request.question)
+    query_vector = generated_embedding.tolist()
+    results = search_points(query_vector)
+    search_results = [
+        {
+            "text": result.payload["text"],
+            "file_name": result.payload["file_name"],
+            "score": result.score,
+            "page_number": result.payload["page_number"],
+            "chunk_index": result.payload["chunk_index"]
+        }
+        for result in results
+    ]
+    return {
+        "question": request.question,
+        "results": search_results
+    }
+
+
+@router.post("/ask", status_code=200)
+def ask_documents(request: SearchRequest):
+    generated_embedding = generate_embedding(request.question)
+    query_vector = generated_embedding.tolist()
+    results = search_points(query_vector)
+    context = "\n".join(
+        result.payload["text"] for result in results
+    )
+    answer = generate_answer(request.question, context)
+    sources = [
+        {
+            "file_name": result.payload["file_name"],
+            "page_number": result.payload["page_number"],
+            "chunk_index": result.payload["chunk_index"]
+        }
+        for result in results
+    ]
+
+    return {
+        "requested_question": request.question,
+        "generated_answer": answer,
+        "sources": sources
+    }
+
