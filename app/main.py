@@ -10,6 +10,6 @@ app = FastAPI(
 
 @app.get("/")
 def home():
-    return {"FastAPI is running..."}
+    return {"message": "FastAPI is running"}
 
 app.include_router(router, prefix="/documents")

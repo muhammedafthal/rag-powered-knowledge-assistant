@@ -1,5 +1,4 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
-from pydantic import BaseModel
 import uuid
 from pathlib import Path
 import shutil
@@ -11,6 +10,7 @@ import hashlib
 from app.services.embedding import generate_embedding
 from app.services.vector_store import store_points, search_points, document_exists, delete_document_points, get_all_documents
 from app.services.generation import generate_answer
+from app.schemas.documents import DocumentResponse, UploadDocumentResponse, SearchRequest, SearchResponse, AskResponse, DeleteDocumentResponse
 
 
 router = APIRouter()
@@ -24,10 +24,7 @@ project_root = Path(__file__).parent.parent.parent
 documents_dir = project_root.joinpath("documents")
 documents_dir.mkdir(exist_ok=True, parents=True)
 
-class SearchRequest(BaseModel):
-    question: str
-
-@router.post("/upload", status_code=201)
+@router.post("/upload", status_code=201, response_model=UploadDocumentResponse)
 def read_file(file: UploadFile = File()):
     if file.filename.lower().endswith(".pdf"):
         read_file_byte = file.file.read()
@@ -97,10 +94,10 @@ def read_file(file: UploadFile = File()):
 
         return {
                 "file_name": file.filename,
-                "unique_id": str_id,
+                "document_id": str_id,
                 "page_count": counts,
-                "extracted_text": extracted_text,
-                "chunks": chunks
+                "chunk_count": len(chunks),
+                "status": "uploaded"
             }
     else:
         raise HTTPException(
@@ -109,7 +106,7 @@ def read_file(file: UploadFile = File()):
         )
 
 
-@router.post("/search", status_code=200)
+@router.post("/search", status_code=200, response_model=SearchResponse)
 def search_documents(request: SearchRequest):
     generated_embedding = generate_embedding(request.question)
     query_vector = generated_embedding.tolist()
@@ -130,7 +127,7 @@ def search_documents(request: SearchRequest):
     }
 
 
-@router.post("/ask", status_code=200)
+@router.post("/ask", status_code=200, response_model=AskResponse)
 def ask_documents(request: SearchRequest):
     generated_embedding = generate_embedding(request.question)
     query_vector = generated_embedding.tolist()
@@ -161,14 +158,14 @@ def ask_documents(request: SearchRequest):
     }
 
 
-@router.get("/", status_code=200)
+@router.get("/", status_code=200, response_model=list[DocumentResponse])
 def list_documents():
     documents = get_all_documents()
     return documents
 
 
-@router.delete("/{document_id}", status_code=200)
-def delete_document(document_id):
+@router.delete("/{document_id}", status_code=200, response_model=DeleteDocumentResponse)
+def delete_document(document_id: str):
     document = get_all_documents()
     if not any(page["document_id"] == document_id for page in document):
         raise HTTPException(

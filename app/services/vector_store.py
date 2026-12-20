@@ -54,23 +54,32 @@ def delete_document_points(document_id):
 
 
 def get_all_documents():
-    all_stored_points = vector_database.scroll(
-        collection_name="documents",
-        with_payload=True
-    )
-
-    stored_points = all_stored_points[0]
+    first_request = True
+    offset = None
     documents = {}
 
-    for points in stored_points:
-        point = points.payload
-        document_id = point["document_id"]
+    while first_request or offset is not None:
+        all_stored_points = vector_database.scroll(
+            collection_name="documents",
+            with_payload=True,
+            offset=offset,
+        )
 
-        if document_id not in documents:
-            documents[document_id] = {
-                "document_id": document_id,
-                "file_name": point["file_name"]
-            }
+        stored_points = all_stored_points[0]
+
+        for points in stored_points:
+            point = points.payload
+            document_id = point["document_id"]
+
+            if document_id not in documents:
+                documents[document_id] = {
+                    "document_id": document_id,
+                    "file_name": point["file_name"]
+                }
+
+        offset = all_stored_points[1]
+        first_request = False
+
     return list(documents.values())
 
 
