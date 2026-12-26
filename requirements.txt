@@ -7,3 +7,4 @@ pymupdf
 sentence-transformers
 qdrant-client
 google-genai
+langchain-text-splitters
